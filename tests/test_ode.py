@@ -34,3 +34,17 @@ def test_castracao_critica_elimina():
 def test_tratamento_critico_leva_R_a_um():
     tau = om.cobertura_critica_tratamento(BASE)
     assert np.isclose(om.R0(BASE.com(tau=tau), com_intervencao=True), 1.0)
+
+
+def test_rk4_concorda_com_scipy():
+    t, Y = om.integrar(BASE, 0.5, "rk4")
+    _, Yr = om.resolver_scipy(BASE, t_eval=t, rtol=1e-10, atol=1e-10)
+    assert np.max(np.abs(Y[:, om.IC] - Yr[:, om.IC])) < 1e-3
+
+
+def test_ordens_de_convergencia():
+    p = BASE.com(t_max=104.0)
+    passos = np.array([4.0, 2.0, 1.0, 0.5])
+    erros, _ = om.erro_numerico(p, passos)
+    assert abs(om.ordem_convergencia(passos, erros["euler"]) - 1) < 0.3
+    assert abs(om.ordem_convergencia(passos, erros["rk4"]) - 4) < 0.6

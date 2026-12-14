@@ -118,3 +118,79 @@ def prevalencia_endemica(p: Parametros) -> float:
     t, Y = resolver_scipy(p.com(t_max=200 * 52.0), t_eval=[200 * 52.0])
     Sc, Ic, Rc = Y[-1, :3]
     return Ic / (Sc + Ic + Rc)
+
+
+# ---------------------------------------------- integradores próprios
+
+def passo_euler(f, t, y, h, p):
+    """Um passo do método de Euler explícito (ordem 1)."""
+    return y + h * f(t, y, p)
+
+
+def passo_rk4(f, t, y, h, p):
+    """Um passo do Runge-Kutta clássico de 4ª ordem."""
+    k1 = f(t, y, p)
+    k2 = f(t + h / 2, y + h / 2 * k1, p)
+    k3 = f(t + h / 2, y + h / 2 * k2, p)
+    k4 = f(t + h, y + h * k3, p)
+    return y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+
+
+def integrar(p: Parametros, h: float, metodo: str = "rk4"):
+    """
+    Integra o sistema com passo fixo h (em semanas) por Euler ou RK4.
+    Retorna (t, Y) com Y[i, k] = variável k no tempo t[i].
+    """
+    passo = {"euler": passo_euler, "rk4": passo_rk4}[metodo]
+    n = int(round(p.t_max / h))
+    t = np.linspace(0.0, n * h, n + 1)
+    Y = np.empty((n + 1, 7))
+    Y[0] = estado_inicial(p)
+    for i in range(n):
+        Y[i + 1] = passo(derivadas, t[i], Y[i], h, p)
+    return t, Y
+
+
+def erro_numerico(p: Parametros, passos, var: int = IC):
+    """
+    Erro máximo (norma infinito, nos tempos inteiros) de Euler, RK4 e
+    solve_ivp(RK45, tolerância padrão) contra uma solução de referência
+    (solve_ivp DOP853 com rtol=1e-12). Os passos h devem ser inteiros
+    (h >= 1) ou divisores de 1 semana (h = 1/2, 1/4, ...).
+
+    Retorna dict {método: array de erros por passo h} e o tempo de cada método.
+    """
+    import time
+
+    t_ref = np.arange(0.0, p.t_max + 1.0, 1.0)
+    _, Y_ref = resolver_scipy(p, t_eval=t_ref, metodo="DOP853", rtol=1e-12, atol=1e-10)
+    ref = Y_ref[:, var]
+
+    erros = {"euler": [], "rk4": []}
+    tempos = {"euler": [], "rk4": []}
+    for h in passos:
+        for m in ("euler", "rk4"):
+            t0 = time.perf_counter()
+            t, Y = integrar(p, h, m)
+            tempos[m].append(time.perf_counter() - t0)
+            # compara só nos tempos comuns às duas malhas (sem interpolar, para
+            # não misturar erro de interpolação com erro do método)
+            if h >= 1:
+                passo_ref = int(round(h))
+                erro = np.abs(Y[:, var] - ref[::passo_ref][: len(t)])
+            else:
+                passo_num = int(round(1 / h))
+                erro = np.abs(Y[::passo_num, var] - ref)
+            erros[m].append(np.max(erro))
+
+    t0 = time.perf_counter()
+    _, Y_s = resolver_scipy(p, t_eval=t_ref, rtol=1e-3, atol=1e-6)
+    tempos["solve_ivp"] = time.perf_counter() - t0
+    erros["solve_ivp"] = np.max(np.abs(Y_s[:, var] - ref))
+
+    return {k: np.asarray(v) for k, v in erros.items()}, tempos
+
+
+def ordem_convergencia(passos, erros) -> float:
+    """Inclinação do ajuste log(erro) x log(h): ~1 para Euler, ~4 para RK4."""
+    return float(np.polyfit(np.log(passos), np.log(erros), 1)[0])
