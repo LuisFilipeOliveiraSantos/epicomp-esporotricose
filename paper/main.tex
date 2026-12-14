@@ -1,0 +1,305 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[margin=1.8cm,columnsep=0.6cm]{geometry}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+% figuras: funciona com paper/ e figures/ lado a lado (repositório ou Overleaf)
+\graphicspath{{../figures/}{figures/}}
+
+\newcommand{\R}{\mathcal{R}}
+
+\title{\textbf{Castrar ou tratar? Esporotricose felina em ambiente urbano\\
+modelada por autômato celular e equações diferenciais}}
+\author{Luis Filipe\\
+\small Bacharelado em Sistemas de Informação --- UFRPE\\
+\small Epidemiologia Computacional, 2026.2}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A esporotricose causada por \emph{Sporothrix brasiliensis} é uma zoonose em expansão no Brasil, transmitida
+sobretudo de gatos doentes para humanos por arranhaduras e mordidas. Comparamos duas intervenções sobre a
+população felina --- castração, que reduz brigas e circulação, e tratamento antifúngico dos gatos doentes ---
+quanto ao número de casos humanos evitados. Construímos um modelo SIR felino com demografia acoplado a um SIR
+humano em equações diferenciais ordinárias (EDO) e um autômato celular (CA) estocástico em que a castração age
+reduzindo o raio de circulação dos machos. Deduzimos $\R_0$ e as coberturas críticas de castração e de
+tratamento, validamo-las numericamente e comparamos Euler, Runge--Kutta de 4ª ordem e \texttt{solve\_ivp}.
+Com a mesma cobertura (50\%), tratar evitou mais casos humanos em 10 anos que castrar nos dois modelos
+(84\% contra 47\% na EDO; 77\% contra 21\% no CA). O CA, calibrado para a mesma prevalência endêmica da EDO,
+mostrou que a hipótese de mistura homogênea superestima o efeito da castração e revelou algo que a EDO não
+pode responder: castrar em volta dos casos detectados, com o mesmo orçamento, foi muito superior a castrar ao
+acaso quando a doença está chegando a um bairro.
+\end{abstract}
+
+% =====================================================================
+\section{Introdução}
+
+A esporotricose é uma micose subcutânea causada por fungos do gênero \emph{Sporothrix}. No Brasil, a espécie
+\emph{S.~brasiliensis} transformou a doença em uma epidemia zoonótica: o gato doméstico desenvolve lesões
+ricas em leveduras e transmite o fungo a outros gatos e a humanos por arranhaduras, mordidas e contato com as
+lesões \cite{gremiao2017}. Desde a epidemia do Rio de Janeiro, descrita a partir do fim dos anos 1990
+\cite{schubach2004}, a doença se espalhou para outras regiões do país, incluindo o Nordeste \cite{gremiao2021}.
+Em Pernambuco, a doença já é registrada fora da capital: em Vitória de Santo Antão, por exemplo, as
+notificações humanas passaram de 347 em 2022 para 507 em 2023 \cite{dados_vsa}.
+
+Como a transmissão para humanos depende quase inteiramente dos gatos, o controle é um problema de
+\emph{Saúde Única}: atua-se sobre a população animal para proteger a humana. As duas ferramentas mais citadas
+são a \textbf{castração}, que reduz brigas e deslocamentos dos machos \cite{hart1973}, e o \textbf{tratamento}
+dos gatos doentes com itraconazol, eficaz porém longo --- em geral vários meses \cite{pereira2010,gremiao2021}.
+Com recursos limitados, surge a pergunta deste trabalho: \emph{castrar ou tratar?} Qual das intervenções (ou
+qual combinação) reduz mais os casos humanos? E um modelo espacial, em que cada gato só alcança seus vizinhos,
+responde de forma diferente de um modelo contínuo de mistura homogênea?
+
+% =====================================================================
+\section{Fundamentação}
+
+\textbf{Modelos compartimentais.} Kermack e McKendrick \cite{kermack1927} mostraram que uma epidemia em
+população homogênea só cresce se a taxa de novas infecções supera a de saída dos infectados --- a ideia de
+limiar hoje resumida no número básico de reprodução $\R_0$ \cite{keeling2008}. Uma intervenção que leve o
+número de reprodução de controle $\R_c$ abaixo de 1 elimina a doença no longo prazo.
+
+\textbf{Autômatos celulares.} Um CA é definido por uma grade de células, um conjunto finito de estados, uma
+vizinhança e uma regra local aplicada a todas as células simultaneamente \cite{schiff2008}. O Jogo da Vida de
+Conway \cite{gardner1970} mostra que regras locais simples geram comportamento global complexo. Para epidemias,
+o CA representa explicitamente \emph{quem encontra quem}, que é exatamente o que a EDO abstrai.
+
+\textbf{Computabilidade e aproximação.} Turing \cite{turing1936} definiu números computáveis como aqueles cujos
+dígitos uma máquina pode produzir com a precisão desejada. A solução de uma EDO não linear raramente tem forma
+fechada; o que obtemos é uma aproximação computável cuja qualidade depende do método e do passo --- por isso
+medimos o erro numérico em vez de supô-lo desprezível. O próprio Jogo da Vida é Turing-completo, um lembrete de
+que CAs são modelos de computação, e não apenas de desenho.
+
+\textbf{Fractais.} A curva de Koch \cite{koch1904} tem perímetro infinito e dimensão de similaridade
+$\log 4/\log 3 \approx 1{,}26$. A contagem de caixas (\emph{box-counting}) generaliza essa dimensão para
+conjuntos sem auto-similaridade exata, como a mancha de infectados de um CA.
+
+% =====================================================================
+\section{Modelos}
+
+\subsection{Modelo EDO}
+Com tempo em semanas, gatos suscetíveis, infectados e recuperados ($S_c, I_c, R_c$, $N_c$ o total) e humanos
+($S_h, I_h, R_h$):
+\begin{align}
+\dot S_c &= B(N_c) - \beta_{e}\, S_c I_c/N_c - \mu S_c, \nonumber\\
+\dot I_c &= \beta_{e}\, S_c I_c/N_c - (\gamma + \mu + \alpha) I_c, \label{eq:edo}\\
+\dot R_c &= \gamma I_c - \mu R_c, \nonumber\\
+\dot S_h &= -\beta_h S_h I_c/N_c,\quad \dot I_h = \beta_h S_h I_c/N_c - \gamma_h I_h. \nonumber
+\end{align}
+A castração com cobertura $c$ e eficácia $\kappa$ faz $\beta_e = \beta(1-\kappa c)$; o tratamento com cobertura
+$\tau$ e duração $T$ faz $\gamma = \gamma_0 + \tau/T$. Humanos não transmitem. Para os nascimentos testamos a
+forma clássica $B = bN_c$ e a forma ``em vagas'' $B = b_v(K - N_c)$, em que filhotes ocupam domicílios vazios
+de uma capacidade $K$. Com $b=\mu$, a primeira dá $\dot N_c = -\alpha I_c$: a população de gatos cai enquanto
+houver doença (de 7000 para 893 em 10 anos) e não existe equilíbrio endêmico. Adotamos a segunda, que é também
+a regra do CA.
+
+\textbf{Limiar.} No equilíbrio livre de doença $S_c \approx N_c$ e $\dot I_c \approx [\beta_e - (\gamma+\mu+\alpha)] I_c$, logo
+\begin{equation}
+\R_c = \frac{\beta(1-\kappa c)}{\gamma_0 + \tau/T + \mu + \alpha},\qquad \R_0 = \R_c(0,0).
+\end{equation}
+Fazendo $\R_c=1$: $c^* = (1 - 1/\R_0)/\kappa$ (só castração) e $\tau^* = T(\beta - \gamma_0 - \mu - \alpha)$
+(só tratamento). No equilíbrio endêmico, $\dot I_c = 0$ com $I_c > 0$ implica $S_c^*/N_c^* = 1/\R_c$.
+
+\subsection{Autômato celular}
+Grade $100\times100$ de domicílios, bordas fechadas, passo de 1 semana, atualização síncrona. Cada célula tem
+um humano e, com probabilidade inicial $0{,}7$, um gato com estado S/I/R, sexo e marca de castração. O
+\textbf{raio de circulação} é 2 para machos inteiros e 1 para fêmeas e castrados; dois gatos têm contato se a
+distância de Chebyshev entre eles é $\le \max(r_1, r_2)$. As regras são: (1) S$\to$I com probabilidade
+$1-(1-p)^k$, $k$ = infectados ao alcance; (2) morte natural com probabilidade $\mu$; (3) I morre com
+probabilidade $\alpha$ ou se cura com probabilidade $\gamma$; (4) célula vazia recebe filhote S com
+probabilidade $b_v$; (5) o humano se infecta com probabilidade $p_h$ se há gato I na sua célula ou na
+vizinhança de Moore, e se cura com probabilidade $\gamma_h$.
+
+Com metade dos gatos machos, cada gato alcança em média $\langle k \rangle = 0{,}7(8 + 16\cdot0{,}75) = 14$
+vizinhos; com todos castrados, $0{,}7\cdot 8 = 5{,}6$ --- redução de 60\%. Esse é o valor de $\kappa$ usado na
+EDO: no CA ele não é um parâmetro, e sim uma consequência da geometria. Por campo médio, $p = \beta/\langle k\rangle$ e
+$p_h = \beta_h/(9\cdot0{,}7)$.
+
+Três programas de castração foram implementados: \emph{cobertura} (mantém a fração $c$ castrada, como na EDO),
+\emph{aleatório} e \emph{focal}. Os dois últimos castram o mesmo número de gatos por semana; o focal castra
+primeiro gatos a até 3 domicílios de um caso \emph{detectado} (probabilidade de detecção de 10\% por semana por
+gato doente).
+
+\subsection{Parâmetros}
+A Tabela~\ref{tab:param} resume os valores. Onde a literatura não fornece número direto, o valor é uma
+hipótese, coberta pelas varreduras da Seção~\ref{sec:res}. O código (Python, NumPy/SciPy), com a fonte de cada
+parâmetro, está no repositório do projeto.
+
+\begin{table}[t]
+\centering\small
+\caption{Parâmetros (tempo em semanas). H = hipótese.}
+\label{tab:param}
+\begin{tabular}{@{}llp{3.3cm}@{}}
+\toprule
+símb. & valor & origem \\ \midrule
+$\mu$ & $1/156$ & vida média de 3 anos (H) \\
+$\beta$ & $0{,}06$ & $\R_0 \approx 1{,}9$ (H); ver Sec.~\ref{sec:pe} \\
+$\gamma_0$ & $0{,}005$ & remissão espontânea rara \cite{schubach2004} (H) \\
+$\alpha$ & $0{,}02$ & letalidade sem tratamento \cite{schubach2004} (H) \\
+$T$ & $26$ & itraconazol por meses \cite{pereira2010,gremiao2021} \\
+$\kappa$ & $0{,}6$ & \cite{hart1973}; geometria do CA \\
+$\gamma_h$ & $1/16$ & tratamento humano 3--6 meses \cite{orofino2017} \\
+$\beta_h$ & $10^{-4}$ & escala de casos humanos (H) \\
+$K$, ocup. & $10^4$, $0{,}7$ & grade do CA \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Resultados}\label{sec:res}
+
+\textbf{Erro numérico.} A Figura~\ref{fig:erro} compara os integradores contra uma referência DOP853 com
+tolerância relativa $10^{-12}$. As ordens medidas foram 0,99 (Euler) e 3,95 (RK4), como prevê a teoria. Com
+passo de 1 semana o RK4 erra $1{,}2\times10^{-5}$ gato, enquanto Euler erra 38 gatos; o \texttt{solve\_ivp} com a
+tolerância padrão ($10^{-3}$) erra 0,5 gato --- mais que o nosso RK4. A biblioteca não dispensa escolher a
+tolerância.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.49\textwidth]{fig1_erro_numerico}\hfill
+\includegraphics[width=0.49\textwidth]{fig2_validacao_R0}
+\caption{\textbf{Esquerda:} erro máximo em $I_c$ em 10 anos contra o passo $h$, e trajetórias com $h = 8$ semanas.
+\textbf{Direita:} validação do limiar --- fração suscetível de equilíbrio simulada contra $1/\R_c$ ao variar
+(a) a castração e (b) o tratamento, com os limiares $c^*$ e $\tau^*$; (c) taxa de crescimento inicial simulada
+contra $(\R_0-1)(\gamma+\mu+\alpha)$.}
+\label{fig:erro}
+\end{figure*}
+
+\textbf{Validação do $\R_0$.} Com os parâmetros-base, $\R_0 = 1{,}91$, $c^* = 0{,}79$ e $\tau^* = 0{,}74$. A
+fração suscetível de equilíbrio coincide com $1/\R_c$ (desvio máximo $2\times10^{-4}$) e a prevalência zera
+exatamente nos limiares deduzidos (Figura~\ref{fig:erro}, direita).
+
+\textbf{CA $\times$ EDO.} Com o $p$ de campo médio ($0{,}0043$), o CA cresce muito mais devagar: 183 gatos
+infectados no ano 10 (IC95\% 140--226), contra 1519 na EDO (Figura~\ref{fig:ca}a). A frente de infecção esgota
+os suscetíveis \emph{localmente}: um gato infectado está cercado de vizinhos já infectados ou recuperados. Para
+comparar intervenções de forma justa, calibramos $p$ por bisseção até a prevalência endêmica do CA igualar a da
+EDO (26,8\%): $p = 0{,}0070$, 1,64 vez o valor de campo médio. Calibrado, o CA chega ao mesmo patamar, mas sem o
+pico da EDO --- a epidemia avança como uma mancha a partir do foco (Figura~\ref{fig:ca}, abaixo).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{fig3_ca_vs_edo}\hfill
+\includegraphics[width=0.36\textwidth]{fig7_fractal}\\[2pt]
+\includegraphics[width=0.85\textwidth]{fig_ca_grade}
+\caption{\textbf{Acima, à esquerda:} gatos infectados na EDO e no CA (média de 30 rodadas e IC95\%) com $p$ de
+campo médio (a) e calibrado (b); (c) prevalência endêmica do CA em função de $p$. \textbf{Acima, à direita:}
+box-counting da mancha de infectados, dimensão $D$ ao longo do tempo e índice de agregação.
+\textbf{Abaixo:} CA calibrado a partir de um foco central.}
+\label{fig:ca}
+\end{figure*}
+
+\textbf{Estrutura espacial.} A dimensão de box-counting da mancha sobe de $\approx 1$ (frente estreita) para
+$\approx 1{,}4$ no ano 20. Nos primeiros anos ela é bem maior que a de igual número de pontos sorteados, mas no
+equilíbrio as duas se confundem: numa grade $100\times100$, com pouco mais de uma década de escalas, o
+box-counting mede sobretudo quantos infectados há. O índice de agregação (vizinhos infectados observados sobre
+esperados ao acaso) mostra que a estrutura persiste: 1,37 (IC95\% 1,35--1,38) no equilíbrio endêmico. Como
+controle, o mesmo método aplicado à curva de Koch deu $D = 1{,}30$, a 3\% de $\log4/\log3$.
+
+\textbf{Castrar ou tratar.} Partindo do equilíbrio endêmico, contamos os casos humanos em 10 anos de
+intervenção (Tabela~\ref{tab:cen}, Figura~\ref{fig:cen}). No CA, todos os cenários partem das mesmas 30 grades
+aquecidas e com os mesmos números aleatórios, o que torna pareadas as diferenças entre eles. Com 50\% de
+cobertura, o tratamento evitou 84\% dos casos na EDO e 77\% no CA; a castração, 47\% e 21\%. No CA, a diferença
+pareada castração $-$ tratamento foi de 30,1 casos (IC95\% 27,4--32,7). Coberturas modestas combinadas
+(25\%+25\%) superaram a castração sozinha a 50\% nos dois modelos. O mapa $c\times\tau$ confirma o padrão: cada
+ponto de cobertura de tratamento vale mais que um de castração, e no CA a castração sozinha rende menos até
+coberturas altas (com 40\% restam 88\% dos casos no CA, contra 65\% na EDO).
+
+\begin{table}[t]
+\centering\small
+\caption{Casos humanos por 10 mil habitantes em 10 anos de intervenção. CA: média de 30 rodadas (IC95\%).}
+\label{tab:cen}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+cenário ($c$, $\tau$) & $\R_c$ & EDO & CA \\ \midrule
+nada (0, 0)          & 1,91 & 138,2 & 53,3 (50,9--55,8) \\
+castração (0,5, 0)   & 1,34 & 73,6  & 42,4 (40,5--44,2) \\
+tratamento (0, 0,5)  & 1,18 & 22,6  & 12,3 (10,9--13,7) \\
+ambos (0,25, 0,25)   & 1,24 & 37,3  & 26,5 (24,3--28,7) \\
+ambos (0,5, 0,5)     & 0,83 & 10,5  & 7,9 (6,9--8,8) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.52\textwidth]{fig4_cenarios}\hfill
+\includegraphics[width=0.46\textwidth]{fig5_heatmap}
+\caption{\textbf{Esquerda:} redução de casos humanos e de gatos infectados em relação a ``nada''.
+\textbf{Direita:} casos humanos (\% do cenário ``nada'') por cobertura de castração e de tratamento; a linha
+tracejada é a fronteira $\R_c = 1$ da EDO.}
+\label{fig:cen}
+\end{figure*}
+
+\textbf{Aleatória $\times$ focal.} Com o mesmo orçamento semanal (Figura~\ref{fig:focal}), a castração focal foi
+muito superior no contexto \emph{emergente} (10 gatos infectados agrupados): com 10 castrações por semana o foco
+foi praticamente eliminado (0,2 gato infectado no ano 10, contra 836 com castração aleatória), e reduzir os
+gatos infectados à metade exigiu 5 castrações por semana contra 19. No contexto \emph{endêmico} os anéis em volta
+dos casos detectados já cobrem quase toda a grade, e a vantagem focal só aparece com orçamentos altos (73 contra
+406 gatos infectados com 45 castrações por semana), com diferença pequena nos casos humanos acumulados.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig6_focal_aleatoria}
+\caption{Castração aleatória e focal com o mesmo orçamento semanal (média de 30 rodadas, IC95\%).}
+\label{fig:focal}
+\end{figure}
+
+\textbf{Sensibilidade e calibração com dados.}\label{sec:pe} Variando $\kappa$ entre 0,2 e 1, a castração a
+50\% nunca alcançou o tratamento a 50\% (no melhor caso, $\kappa = 1$: 81\% contra 84\%); com o tratamento
+durando 12 meses ele ainda evitou 59\% dos casos, contra 47\% da castração. Supondo fase inicial de crescimento,
+o aumento de 347 para 507 notificações em Vitória de Santo Antão dá $r = 0{,}38$ ano$^{-1}$,
+$\beta = r + \gamma_0+\mu+\alpha = 0{,}039$ e $\R_0 = 1{,}23$, com $c^* = 0{,}31$ e $\tau^* = 0{,}19$. Nesse
+cenário as reduções a 50\% sobem para 76\% (castração) e 90\% (tratamento): a ordem se mantém.
+
+% =====================================================================
+\section{Discussão}
+
+\textbf{Por que tratar rende mais.} O tratamento age sobre quem já transmite: cada gato tratado deixa o estado
+infeccioso meses antes. A castração só reduz contatos \emph{futuros}, e o gato castrado e doente continua
+transmitindo à vizinhança imediata. Na EDO isso aparece em $\R_c$: 50\% de tratamento leva $\R_c$ a 1,18,
+contra 1,34 com 50\% de castração.
+
+\textbf{Por que CA e EDO divergem.} A EDO supõe que um contato a menos é um contato a menos com um
+\emph{suscetível médio} da população. No CA os infectados estão agregados, e os vizinhos próximos de um gato
+doente já estão, em boa parte, infectados ou recuperados. Cortar o anel de distância 2 dos machos elimina
+contatos, mas não desliga o ``motor'' local da transmissão. Por isso a EDO superestima o benefício da castração
+(47\% contra 21\%), enquanto o efeito do tratamento, que remove o próprio infectado, é parecido nos dois
+modelos. Pelo mesmo motivo o CA precisa de um $p$ 64\% maior que o de campo médio para sustentar a mesma
+prevalência, e tem menos casos humanos em números absolutos: vários gatos doentes agregados expõem o
+\emph{mesmo} humano.
+
+\textbf{Castração focal.} Só o modelo espacial pergunta \emph{onde} castrar. A estratégia focal funciona quando
+os casos estão concentrados, isto é, no início da epidemia em um bairro. Uma política possível seria tratar
+todos os gatos doentes notificados e castrar em anel ao redor dos focos novos.
+
+\textbf{Limitações.} Vários parâmetros são hipóteses ($\beta$, $\alpha$, $\gamma_0$, $\beta_h$); as varreduras
+mostram que a ordem tratar $>$ castrar é robusta, mas os números absolutos não devem ser lidos como previsões
+para o Recife. O tratamento foi modelado só como aumento da taxa de cura, sem custo, abandono ou tempo até o
+diagnóstico. Os gatos não se movem entre domicílios, não há transmissão ambiental pelo solo nem reinfecção dos
+recuperados. A calibração com Vitória de Santo Antão usa dois anos de notificações humanas, que também refletem
+mudanças na vigilância. Por fim, a grade $100\times100$ limita a faixa de escalas do box-counting.
+
+% =====================================================================
+\section{Considerações finais}
+
+Nos dois modelos, \textbf{tratar os gatos doentes evitou mais casos humanos que castrar} com a mesma cobertura, e
+combinar as duas intervenções foi a melhor estratégia. O autômato celular acrescentou duas lições que a EDO, por
+construção, não dá: a mistura homogênea superestima o efeito da castração, e a castração focal em volta dos
+casos detectados é muito mais eficiente que a aleatória quando a doença está chegando. Como trabalhos futuros,
+propomos calibrar os modelos com séries de notificação felina por bairro, incluir o custo das intervenções e
+representar a detecção e o abandono do tratamento.
+
+\bibliographystyle{unsrt}
+\bibliography{referencias}
+
+\end{document}
