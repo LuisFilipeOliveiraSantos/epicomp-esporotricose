@@ -62,11 +62,15 @@ def derivadas(t: float, y: np.ndarray, p: Parametros) -> np.ndarray:
     ])
 
 
-def resolver_scipy(p: Parametros, t_eval=None, metodo="RK45", rtol=1e-8, atol=1e-8):
-    """Resolve o sistema com scipy.integrate.solve_ivp. Retorna (t, Y) com Y[i, k]."""
+def resolver_scipy(p: Parametros, t_eval=None, metodo="RK45", rtol=1e-8, atol=1e-8, y0=None):
+    """
+    Resolve o sistema com scipy.integrate.solve_ivp. Retorna (t, Y) com Y[i, k].
+    y0: estado inicial (padrão: estado_inicial(p)).
+    """
     if t_eval is None:
         t_eval = np.arange(0.0, p.t_max + 1.0, 1.0)
-    sol = solve_ivp(derivadas, (0.0, p.t_max), estado_inicial(p), method=metodo,
+    y0 = estado_inicial(p) if y0 is None else np.asarray(y0, dtype=float)
+    sol = solve_ivp(derivadas, (0.0, p.t_max), y0, method=metodo,
                     t_eval=t_eval, args=(p,), rtol=rtol, atol=atol)
     if not sol.success:
         raise RuntimeError(sol.message)
@@ -194,3 +198,16 @@ def erro_numerico(p: Parametros, passos, var: int = IC):
 def ordem_convergencia(passos, erros) -> float:
     """Inclinação do ajuste log(erro) x log(h): ~1 para Euler, ~4 para RK4."""
     return float(np.polyfit(np.log(passos), np.log(erros), 1)[0])
+
+
+def estado_endemico(p: Parametros, anos: float = 200.0) -> np.ndarray:
+    """
+    Estado de equilíbrio endêmico (sem intervenção), obtido integrando por
+    `anos`. Os humanos são reiniciados todos suscetíveis e o acumulado Ch zerado,
+    para medir só os casos do período de intervenção que vem depois.
+    """
+    _, Y = resolver_scipy(p.com(c=0.0, tau=0.0, t_max=anos * 52.0),
+                          t_eval=[anos * 52.0], rtol=1e-10, atol=1e-10)
+    y = Y[-1].copy()
+    y[SH], y[IH], y[RH], y[CH] = p.Nh0, 0.0, 0.0, 0.0
+    return y
