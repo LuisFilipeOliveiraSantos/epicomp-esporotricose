@@ -41,6 +41,14 @@ class Parametros:
     # HIPÓTESE de modelagem (população em equilíbrio demográfico).
     b: float = 1.0 / (3.0 * SEMANAS_POR_ANO)
 
+    # Forma dos nascimentos na EDO:
+    #   "per_capita": b*Nc (forma clássica). Com b = mu a população cai sempre
+    #                 que há óbitos pela doença: dNc/dt = -alpha*Ic.
+    #   "vagas":      b_vaga*(K - Nc), K = capacidade (células da grade). É a
+    #                 regra do autômato celular (filhote nasce em célula vazia)
+    #                 e dá um equilíbrio endêmico bem definido.
+    natalidade: str = "vagas"
+
     # Taxa de transmissão gato-gato (por semana). Escolhida para R0 ~ 1,9.
     # HIPÓTESE; o notebook 05 estima beta a partir do crescimento das
     # notificações em PE e a varredura cobre a incerteza.
@@ -76,9 +84,9 @@ class Parametros:
 
     # ---------------------------------------------------------------- humanos
     # Transmissão gato -> humano (por semana, multiplicada pela prevalência
-    # felina Ic/Nc). HIPÓTESE, ajustada para dezenas de casos/ano por 10 mil
+    # felina Ic/Nc). HIPÓTESE, ajustada para ~10 casos/ano por 10 mil
     # habitantes em fase endêmica; só a comparação entre cenários importa.
-    beta_h: float = 0.0005
+    beta_h: float = 0.0001
 
     # Recuperação humana: tratamento com itraconazol por 3-6 meses
     # [Orofino2017]. Usamos ~4 meses = 16 semanas.
@@ -110,6 +118,20 @@ class Parametros:
     def gamma(self) -> float:
         """Taxa de recuperação dos gatos com cobertura de tratamento tau."""
         return self.gamma0 + self.tau / self.T_trat
+
+    @property
+    def K(self) -> float:
+        """Capacidade de suporte: número de domicílios (células da grade)."""
+        return float(self.lado * self.lado)
+
+    @property
+    def b_vaga(self) -> float:
+        """
+        Probabilidade semanal de um domicílio vazio receber um filhote, escolhida
+        para que a ocupação de equilíbrio sem doença seja `ocupacao`:
+            b_vaga*(K - N) = mu*N  =>  b_vaga = mu*ocupacao/(1 - ocupacao).
+        """
+        return self.mu * self.ocupacao / (1.0 - self.ocupacao)
 
     @property
     def beta_eff(self) -> float:
