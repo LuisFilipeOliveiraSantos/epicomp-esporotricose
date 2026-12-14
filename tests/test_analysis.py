@@ -27,3 +27,18 @@ def test_indice_agregacao():
     g2 = np.full((100, 100), ca.S, dtype=np.int8)
     g2[:10, :] = ca.I                                # bloco compacto
     assert an.indice_agregacao(g2) > 5
+
+
+def test_cenarios_edo_ordem_esperada():
+    from src.params import BASE
+    res = {k: v["casos"] for k, v in an.cenarios_edo(BASE).items()}
+    assert res["nada"] > res["castração"] > res["ambos (50%+50%)"]
+    assert res["nada"] > res["tratamento"]
+
+
+def test_beta_por_crescimento_recupera_r():
+    from src.params import BASE
+    from src import ode_model as om
+    est = an.beta_por_crescimento(BASE, 100, 100 * np.e)   # r = 1/ano
+    assert abs(est["r_anual"] - 1) < 1e-12
+    assert abs(om.R0(BASE.com(beta=est["beta"])) - est["R0"]) < 1e-12

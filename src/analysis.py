@@ -113,3 +113,111 @@ def indice_agregacao(grade: np.ndarray) -> float:
     viz_ocup = ca._conv(ocup, ca.K_MOORE)[inf].mean()
     esperado = viz_ocup * (n_i - 1) / (n_o - 1)
     return float(viz_inf / esperado)
+
+
+# ------------------------------------------------------------- cenários
+
+CENARIOS = {
+    "nada": dict(c=0.0, tau=0.0),
+    "castração": dict(c=0.5, tau=0.0),
+    "tratamento": dict(c=0.0, tau=0.5),
+    "ambos (25%+25%)": dict(c=0.25, tau=0.25),
+    "ambos (50%+50%)": dict(c=0.5, tau=0.5),
+}
+
+
+def casos_humanos_edo(p: Parametros, c: float, tau: float, anos: int = 10, y0=None) -> float:
+    """Casos humanos em `anos` de intervenção, partindo do equilíbrio endêmico."""
+    y0 = om.estado_endemico(p) if y0 is None else y0
+    pp = p.com(c=c, tau=tau, t_max=anos * 52.0)
+    _, Y = om.resolver_scipy(pp, t_eval=[pp.t_max], y0=y0)
+    return float(Y[-1, om.CH])
+
+
+def cenarios_edo(p: Parametros, cenarios=CENARIOS, anos: int = 10) -> dict:
+    """{cenário: {"casos": casos humanos, "I_medio": gatos infectados médios}}."""
+    y0 = om.estado_endemico(p)
+    out = {}
+    for nome, cfg in cenarios.items():
+        pp = p.com(t_max=anos * 52.0, **cfg)
+        _, Y = om.resolver_scipy(pp, y0=y0)
+        out[nome] = {"casos": float(Y[-1, om.CH]), "I_medio": float(Y[:, om.IC].mean())}
+    return out
+
+
+def ca_aquecidos(p: Parametros, p_contato: float, n_rodadas: int, seed0: int = 1000,
+                 anos: int = 25, inicio: str = "aleatorio"):
+    """Lista de CAs aquecidos (um por semente), reutilizados por todos os cenários."""
+    return [aquecer_ca(p, p_contato, seed=seed0 + r, anos=anos, inicio=inicio)
+            for r in range(n_rodadas)]
+
+
+def cenarios_ca(p: Parametros, aquecidos, cenarios=CENARIOS, anos: int = 10) -> dict:
+    """
+    Casos humanos em `anos` de intervenção para cada cenário e cada rodada.
+    Todos os cenários partem das MESMAS grades aquecidas e das mesmas sementes
+    (números aleatórios comuns), o que reduz a variância das diferenças.
+    Retorna {cenário: {"casos": casos humanos, "I_medio": gatos infectados
+    médios no período}}, cada um um array (n_rodadas,).
+    """
+    out = {}
+    for nome, cfg in cenarios.items():
+        series = [continuar(m, p.com(**cfg), anos * 52)[0] for m in aquecidos]
+        out[nome] = {"casos": np.array([s["Ch"][-1] for s in series], dtype=float),
+                     "I_medio": np.array([s["I"].mean() for s in series], dtype=float)}
+    return out
+
+
+def heatmap_edo(p: Parametros, cs, taus, anos: int = 10) -> np.ndarray:
+    """Matriz [i_tau, j_c] de casos humanos (EDO) em `anos` de intervenção."""
+    y0 = om.estado_endemico(p)
+    return np.array([[casos_humanos_edo(p, c, t, anos, y0) for c in cs] for t in taus])
+
+
+def heatmap_ca(p: Parametros, aquecidos, cs, taus, anos: int = 10) -> np.ndarray:
+    """Matriz [i_tau, j_c] de casos humanos médios (CA) em `anos` de intervenção."""
+    H = np.empty((len(taus), len(cs)))
+    for i, t in enumerate(taus):
+        for j, c in enumerate(cs):
+            H[i, j] = np.mean([continuar(m, p.com(c=c, tau=t), anos * 52)[0]["Ch"][-1]
+                               for m in aquecidos])
+    return H
+
+
+def focal_vs_aleatoria(p: Parametros, aquecidos, orcamentos, anos: int = 10) -> dict:
+    """
+    Casos humanos e gatos infectados finais para castração aleatória e focal com o
+    mesmo orçamento semanal. Retorna {estratégia: {"casos": (n_orc, n_rod),
+    "I_final": (n_orc, n_rod), "castracoes": (n_orc, n_rod)}}.
+    """
+    out = {}
+    for est in ("aleatoria", "focal"):
+        casos, i_fin, cast = [], [], []
+        for B in orcamentos:
+            linha_c, linha_i, linha_k = [], [], []
+            for m in aquecidos:
+                serie, m2 = continuar(m, p, anos * 52, estrategia=est, orcamento=B)
+                linha_c.append(serie["Ch"][-1])
+                linha_i.append(serie["I"][-1])
+                linha_k.append(m2.castracoes)
+            casos.append(linha_c); i_fin.append(linha_i); cast.append(linha_k)
+        out[est] = {"casos": np.array(casos, float), "I_final": np.array(i_fin, float),
+                    "castracoes": np.array(cast, float)}
+    return out
+
+
+# -------------------------------------------------- calibração com dados
+
+def beta_por_crescimento(p: Parametros, casos_ano1: float, casos_ano2: float) -> dict:
+    """
+    Estima beta a partir do crescimento anual das notificações humanas, supondo
+    fase inicial (Sc ~ Nc) e casos humanos proporcionais aos gatos infectados:
+        r = ln(casos2/casos1)/52 (por semana);  beta = r + gamma0 + mu + alpha.
+    """
+    r = np.log(casos_ano2 / casos_ano1) / 52.0
+    beta = r + p.gamma0 + p.mu + p.alpha
+    pp = p.com(beta=beta)
+    return {"r_semanal": r, "r_anual": r * 52, "beta": beta, "R0": om.R0(pp),
+            "c_crit": om.cobertura_critica_castracao(pp),
+            "tau_crit": om.cobertura_critica_tratamento(pp),
+            "tempo_duplicacao_anos": np.log(2) / (r * 52)}
