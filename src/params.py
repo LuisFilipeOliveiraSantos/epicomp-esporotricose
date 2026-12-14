@@ -109,9 +109,6 @@ class Parametros:
     p_deteccao: float = 0.1
     # Raio do anel de castração ao redor de um caso detectado. HIPÓTESE.
     raio_focal: int = 3
-    # Probabilidade semanal de o humano se infectar se há gato infectado na
-    # sua célula ou na vizinhança de Moore. HIPÓTESE.
-    p_h: float = 0.0005
 
     # ------------------------------------------------------------- derivados
     @property
@@ -132,6 +129,17 @@ class Parametros:
             b_vaga*(K - N) = mu*N  =>  b_vaga = mu*ocupacao/(1 - ocupacao).
         """
         return self.mu * self.ocupacao / (1.0 - self.ocupacao)
+
+    @property
+    def p_h(self) -> float:
+        """
+        Probabilidade semanal de o humano do CA se infectar quando há gato
+        infectado na sua célula ou na vizinhança de Moore (9 células).
+        Equivalente de campo médio ao beta_h da EDO: com prevalência felina
+        baixa, P(algum I nas 9 células) ~ 9*ocupacao*prevalencia, então
+        p_h * 9*ocupacao*prev = beta_h*prev  =>  p_h = beta_h/(9*ocupacao).
+        """
+        return self.beta_h / (9.0 * self.ocupacao)
 
     @property
     def beta_eff(self) -> float:
